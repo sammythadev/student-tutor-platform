@@ -1,5 +1,16 @@
 # API
 
+The API is served from the backend origin (port `4000` with the checked-in local
+environment example). Interactive Swagger documentation is available at
+`/api-docs` by default. Unless noted otherwise, protected routes require
+`Authorization: Bearer <accessToken>`.
+
+## App status
+
+### `GET /`
+
+Returns the application status response.
+
 ## Auth
 
 ### `POST /auth/signup`
@@ -49,6 +60,10 @@ Completes profile onboarding for the currently authenticated student or tutor.
 - Auth: `Authorization: Bearer <accessToken>`.
 - Body: `role`, plus the required profile details. Tutors must supply `subjectsTaught`, `gradeLevelsSupported`, `examTypesSupported`, `availability`, and `hourlyRate`. Students must supply `requiredSubject`, `gradeLevel`, `examType`, and `requestedAvailability`. Optional preference fields include the learning/teaching pace (`learningPace` for students, `teachingPace` for tutors — one of `fast`, `moderate`, `steady`).
 - Errors: `400` for invalid payloads or role mismatch, `401` for a missing or invalid bearer token, `409` if the user is already onboarded.
+
+### `POST /auth/logout`
+
+Logs out the current authenticated user. Requires a bearer access token; returns a success result.
 
 ## Users
 
@@ -117,6 +132,10 @@ Creates an availability slot for a student or tutor.
 
 Lists a user's available schedule slots ordered by start time.
 
+### `GET /schedules/tutors/:tutorId/slots`
+
+Returns a tutor's availability and booked slots for an optional `from`/`to` ISO date range. Requires a bearer token. Booked session details are visible to their student participant; bookings for other users are opaque.
+
 ## Matchmaking
 
 All matchmaking endpoints require `Authorization: Bearer <accessToken>`.
@@ -175,6 +194,52 @@ All message endpoints require `Authorization: Bearer <accessToken>`. The sender 
 - Errors: `400` invalid input (including malformed or explicit null `replyToId`), `401` unauthenticated, `404` reply target missing or outside the exact conversation. The same error is used to avoid disclosing other conversations.
 
 ### `GET /messages/:userId`
+
+Returns the authenticated user's conversation with the other user.
+
+### `GET /messages/conversations`
+
+Lists users the current user has conversed with.
+
+### `PATCH /messages/:userId/read`
+
+Marks messages from the specified user as read for the current user.
+
+## Feed
+
+All feed routes require `Authorization: Bearer <accessToken>`.
+
+### `GET /feed?page=1&limit=20&filter=all`
+
+Returns the authenticated user's paginated feed. `filter` accepts `all`, `tutors`, or `resources`.
+
+### `POST /feed`
+
+Creates a feed post from the validated post body.
+
+### `POST /feed/:id/like`
+
+Toggles the authenticated user's like on a post.
+
+## Notifications
+
+All notification routes require `Authorization: Bearer <accessToken>` and operate on the current user's notifications.
+
+### `GET /notifications`
+
+Lists the user's notifications, newest first.
+
+### `GET /notifications/unread-count`
+
+Returns `{ count }` for the current user's unread notifications.
+
+### `PATCH /notifications/:id/read`
+
+Marks one notification belonging to the current user as read.
+
+### `PATCH /notifications/read-all`
+
+Marks all notifications belonging to the current user as read.
 
 Returns the authenticated user's conversation with `userId` as an ascending chronological array. Each message has the same additive reply fields as the send response, including replies to originals outside the returned message set. Existing array shape and sender verification fields are preserved. Reply previews and sender details are joined in a single query.
 

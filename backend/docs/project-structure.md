@@ -1,114 +1,55 @@
-# Project Structure
+# Backend project structure
 
-## Overview
-
-The backend is the NestJS API for the student–tutor matchmaking platform. Two
-ideas shape the layout:
-
-- **The matchmaking domain is framework-free.** Everything the algorithm needs
-  lives under `src/core/` with no Nest decorators and no persistence coupling,
-  so it can be unit-tested and benchmarked in isolation.
-- **HTTP concerns live in feature modules.** Each module under `src/modules/`
-  follows one direction: controller → service → repository.
+The backend is a NestJS API around a framework-independent matching domain. Keep the core algorithm free of NestJS decorators and persistence details; feature modules call it through application services.
 
 ## Layout
 
 ```text
 backend/
 ├── src/
-│   ├── main.ts                       bootstrap (logger, validation, CORS, Swagger)
-│   ├── swagger.ts                    Swagger document setup
-│   ├── app/                          root module + status controller
-│   │   ├── controller/               app.controller.ts (+ spec)
-│   │   ├── module/                   app.module.ts — imports every feature module
-│   │   └── service/                  app.service.ts
-│   ├── core/                         framework-free matchmaking domain
-│   │   ├── entities/                 Student, Tutor, AvailabilitySlot, CriterionWeights,
-│   │   │                             AlgorithmWeights, MatchScore, Assignment
-│   │   ├── algorithms/
-│   │   │   ├── filters/              eligibility.filter.ts — hard subject + capacity filter
-│   │   │   ├── scorers/              academic, preference, schedule, fairness, composite
-│   │   │   ├── assignment/           greedy-assignment.engine.ts, assignment-lifecycle.ts
-│   │   │   ├── ranking/              top-k-ranker.ts
-│   │   │   ├── feedback/             feedback-updater.ts (EMA quality update)
-│   │   │   ├── adaptation/           weight-adaptation.ts
-│   │   │   └── utils/                max-heap.ts, vector-math.ts
-│   │   ├── engine/                   matching-engine.ts — facade over filter → score → assign
-│   │   ├── enums/ constants/         shared core vocabulary
-│   │   ├── exceptions/               domain exceptions (no HTTP coupling)
-│   │   ├── evaluation/               CLI harnesses + optimal baseline + comparisons
-│   │   │   └── tui/                  ink terminal UI over the suites
-│   │   └── __tests__/                core unit, engine and TUI suites
-│   ├── modules/                      Nest feature modules
-│   │   ├── auth/                     signup/login/refresh/verify/onboard, guards, strategies
-│   │   ├── users/                    accounts and role-specific profiles/preferences
-│   │   ├── matchmaking/              candidates, select, batch, assignment lifecycle
-│   │   ├── matchmaking-test/         in-memory + database wiring checks
-│   │   ├── scheduling/               availability slots
-│   │   ├── sessions/                 session lifecycle
-│   │   ├── messages/                 conversations
-│   │   ├── notifications/            notification delivery
-│   │   ├── feed/                     activity feed
-│   │   └── dashboard/                role-scoped metrics
-│   ├── database/                     schema.ts, database.module.ts, seeds/
-│   ├── common/                       auth helpers, filters, interceptors, logger
-│   ├── configs/                      env loading and app metadata helpers
-│   └── types/                        shared typings
-├── drizzle/                          generated SQL migrations + meta snapshots
-├── scripts/                          jwt key generation, TUI ESM loader
-├── test/                             e2e Jest config + smoke spec
-├── docs/                             documentation for contributors (see ownership below)
-└── agent-docs/                       agent workflow notes: exceptions, findings, lessons
+│   ├── main.ts                  bootstrap and HTTP server
+│   ├── swagger.ts               Swagger setup
+│   ├── app/                      root module and health/status endpoint
+│   ├── core/                     entities, matching algorithms, evaluation and tests
+│   ├── modules/                  NestJS feature modules
+│   ├── database/                 Drizzle schema, wiring and seeds
+│   ├── common/                   guards, filters, interceptors and logger
+│   ├── configs/                  environment and application configuration
+│   └── types/                    shared TypeScript types
+├── drizzle/                      generated SQL migrations and metadata
+├── scripts/                      JWT key helpers and TUI loader
+├── test/                         end-to-end Jest configuration and specs
+└── docs/                         contributor references and research records
 ```
 
-## Module shape
+`src/core/` includes eligibility filters, academic/preference/schedule/fairness scorers, assignment and lifecycle logic, ranking, feedback/adaptation, and evaluation harnesses. `src/modules/` currently includes auth, users, matchmaking, matchmaking diagnostics, courses, scheduling, sessions, messages, notifications, feed, and dashboard.
 
-Feature modules keep a flat, predictable shape:
+## Feature module shape
+
+Modules use a flat layout; layer names are carried by filenames:
 
 ```text
 modules/<feature>/
-├── dtos/                    request/response DTOs with validation
-├── <feature>.controller.ts  HTTP + Swagger only — delegates to the service
-├── <feature>.service.ts     business rules and orchestration
-├── <feature>.repository.ts  Drizzle queries only
-├── <feature>.module.ts      wiring (imports CommonModule when guards are used)
-├── <feature>.types.ts       module-local types (where needed, e.g. users)
-└── index.ts                 public surface of the module
+├── dtos/                       request/response validation types
+├── <feature>.controller.ts     HTTP and Swagger; delegates to service
+├── <feature>.service.ts        business rules and orchestration
+├── <feature>.repository.ts     database queries
+├── <feature>.module.ts         Nest dependency wiring
+├── <feature>.types.ts          feature-local types, when needed
+└── index.ts                    public module surface, when needed
 ```
 
-Do not introduce deep `controllers/`, `services/` folders — the file-name
-suffixes already carry the layer, and every module follows the same rule.
+Not every feature has every optional file. Follow its nearest existing module rather than adding empty layers or nested controller/service folders.
 
-## Placement rules
+## Placement and boundaries
 
-- Backend-only code stays in `backend/`; matchmaking formulas and assignment
-  logic stay in `src/core/` and are consumed — never reimplemented — by modules.
-- `src/database/schema.ts` is the single source of truth for the schema.
-  Generate SQL with Drizzle Kit before applying migrations.
-- Prefer repository methods with joins for aggregate reads, so services and
-  controllers never trigger N+1 profile lookups.
-- Use the configured path aliases (`@core/*`, `@modules/*`, `@database/*`,
-  `@common/*`, `@configs/*`, `@types/*`, `@app/*`, `@config`) instead of deep
-  relative imports. They are mirrored in the Jest `moduleNameMapper`.
-- Add Swagger decorators to every controller endpoint as it is created or
-  changed, and update `docs/api.md` in the same task.
-- New modules: register them in `src/app/module/app.module.ts` and import
-  `CommonModule` if they use `AuthGuard` or `OwnerOrAdminGuard`.
+- Put matching rules and algorithm changes in `src/core/`; expose API behavior through `src/modules/matchmaking/`.
+- Keep controllers focused on HTTP and Swagger, services on orchestration and rules, and repositories on Drizzle access.
+- Keep database row types at repository boundaries; map them to DTOs or core entities before returning them through controllers.
+- `src/database/schema.ts` is the schema source of truth. Generate migrations with Drizzle Kit, inspect generated SQL, then apply it with `pnpm run db:migrate`.
+- Register new feature modules in `src/app/module/app.module.ts`. Reuse the shared guards and exception/filter conventions where applicable.
+- Update `docs/api.md` alongside endpoint changes, `docs/database.md` alongside schema changes, and `docs/environment.md` alongside runtime variable changes.
 
-## Docs ownership
+Path aliases are configured in `tsconfig.json` and mirrored in Jest mapping. Common aliases include `@core/*`, `@modules/*`, `@database/*`, `@common/*`, `@configs/*`, `@types/*`, and `@app/*`.
 
-- `docs/` — for contributors and maintainers: `api.md`, `database.md`,
-  `environment.md`, `project-structure.md`, `core-roadmap-api-plan.md`,
-  `OPTIMIZATION_REPORT.md`, and `benchmarks/`.
-- `agent-docs/` — agent workflow notes: `exceptions.md` (exception hierarchy and
-  response rules), `findings.md` (durable discoveries), `lessons.md` (mistakes
-  and tooling traps).
-
-Keep the split strict: project documentation goes in `docs/`, process notes stay
-in `agent-docs/`.
-
-## Deployment artifacts
-
-`pnpm run build` emits `dist/` (gitignored); `pnpm run start:prod` runs
-`dist/main`. `pnpm run build:minified` is the SWC-minified variant. Neither is
-committed.
+`pnpm run build` emits `dist/` (ignored by git); `pnpm run start:prod` runs `dist/main`. `pnpm run build:minified` is an optional SWC-minified build.

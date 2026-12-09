@@ -1,14 +1,8 @@
-# algorithm.md — Authoritative Matchmaking Algorithm Spec
+# Matchmaking algorithm specification
 
-This supersedes `algorithm-spec.md` from earlier in this thread. It's built directly
-from your two working drafts (`THEALGORITHM.docx` for the formal model, `research.txt`
-for the criteria glossary), with corrections where the math broke its own stated bounds.
-Every correction is logged in §10 so you know exactly what's yours and what's a fix.
+This document describes the matchmaking model and records corrections to its original research formulation. It is not a substitute for the implementation: the current code lives in `backend/src/core/`. The production batch path uses the priority-queue assignment engine followed by bounded repair; the stability pass and exact fairness-floor solver are optional evaluation/offline paths. See the [backend evaluation reports](backend/docs/benchmarks/) for measured behavior and limitations.
 
-`research.txt`'s flat weight table (Subject 30 / Availability 25 / Experience 20 /
-Language 15 / Ratings 10) is a preliminary brainstorm and is **not** used here —
-`THEALGORITHM.docx`'s nested α/β/γ/δ + w1–w5 structure is the authoritative model. Don't
-merge the two weighting schemes; treat `research.txt` only as the criteria/field glossary.
+The equations below describe the intended scoring model. Where implementation details differ, the source code and dated evaluation reports are authoritative; update this specification when changing those details.
 
 ---
 
@@ -35,7 +29,7 @@ Eligible(s,t) requires: subject ∈ Subjects(t)
 ```
 This is a pre-filter, applied before any scoring. It is not part of the weighted sum.
 
-### 1.2 Subject Depth (optional, replaces the old Sub weight)
+### 1.2 Subject Depth (research option)
 If you want the freed-up weight to do something rather than vanish, grade *how well* the
 tutor covers the subject instead of just *whether*:
 ```
@@ -43,8 +37,8 @@ SubDepth(s,t) = 1.0  if exact subject + specialization match
               = 0.7  if subject match, no specialization match
               = 0.5  if subject match only (no further data)
 ```
-If you'd rather not model this, drop it and renormalize w2, w3 below to sum to 1 on
-their own — both are valid; pick one and state it.
+This term is a research option; confirm its implementation before treating it as an
+active production feature. If omitted, renormalize the remaining academic terms.
 
 ### 1.3 Level Compatibility — **[correction: unbounded without clamping]**
 Original: `Lvl(s,t) = 1 - |Ls - Lt| / Lmax`. The doc claims this is bounded to `[0,1]`,
@@ -116,9 +110,9 @@ Budget(s,t) = 1                              if Rt ≤ Bs
             = 0                               if Bs = 0 and Rt > 0
 ```
 
-### 2.4 Region/Proximity — **[gap: present in research.txt §1.4/§2.5, entirely absent from the formal model]**
-Add as an optional term, scoped to in-person mode only — don't apply it for remote
-sessions:
+### 2.4 Region/Proximity (not implemented)
+If verified location data becomes available, this could be added as an optional term
+for in-person mode. It is not part of the current scorer:
 ```
 Region(s,t) = 1               if same region/zone
             = decay(distance) if within max radius
@@ -234,27 +228,23 @@ x(s,t) = 0  if Hs ∩ Ht = ∅                        schedule feasibility
 maximize  Σ_s Σ_t M(s,t)·x(s,t)
 ```
 
-### 6.2 Worth knowing: this is not NP-hard
-Worth flagging for your discussion chapter: with these specific constraints (capacity on
-the tutor side, ≤1 on the student side), this is a **bipartite b-matching / transportation
-problem**, not the harder Generalized Assignment Problem. It's solvable to true optimality
-in polynomial time via min-cost max-flow. **Recommend not implementing this for the
-seminar** — it adds a flow-algorithm dependency for a few percentage points of score gain
-over greedy — but it's legitimate to mention as a known optimal alternative, and it's a
-strong, easy "future work" item: implement it once and benchmark greedy's gap against true
-optimal on a small synthetic instance for your results chapter.
+### 6.2 Exact assignment and evaluation oracle
+With capacity on the tutor side and at most one tutor per student, the static assignment
+problem is a **bipartite b-matching / transportation problem**, solvable in polynomial
+time by min-cost max-flow. The repository includes an exact min-cost max-flow oracle and
+an exact fairness-floor evaluation solver under `backend/src/core/evaluation/`; the floor
+solver is not wired into the production request path. Evaluation reports describe where
+exact solving becomes too costly for interactive use.
 
-### 6.3 Corrected Greedy Algorithm — **[correction: original greedy uses a stale fairness score]**
-Your draft's greedy version: sort all `(s,t)` pairs once by `M(s,t)` descending, then walk
-the sorted list assigning while constraints hold. The flaw: `M(s,t)` includes `δ·F(t)`,
-computed from each tutor's *starting* load — but `F(t)` should drop as that tutor
-accumulates assignments during the same run. Once sorted, the list never reflects this, so
-pairs near the bottom are ranked using fairness data that's already wrong by the time
-you'd reach them.
+### 6.3 Deployed assignment pipeline
+The engine runs priority-queue greedy assignment with lazy fairness recomputation, then
+applies bounded repair to recover placements and improve the load-independent score. A
+stability pass can optionally reduce blocking pairs, but it changes fairness and tail
+outcomes and is disabled by default. See the implementation and stage reports for exact
+limits and objective definitions.
 
-Fix: **Priority-Queue Greedy with Lazy Fairness Recompute.** Standard technique from
-submodular optimization — keeps the same asymptotic complexity as a plain sort, but stays
-fairness-correct throughout the run.
+The pseudocode below describes the heap phase only; bounded repair follows it in the
+default batch path.
 
 ```
 ALGORITHM AssignWithLazyGreedy(students[], tutors[]):
@@ -283,26 +273,25 @@ ALGORITHM AssignWithLazyGreedy(students[], tutors[]):
         // F(t) is implicitly recomputed next time it's read — no global re-sort needed
 ```
 
-This is correct because `F(t)` only ever decreases (load only goes up during a run), so a
-stale (too-high) key is always caught on pop and corrected by re-pushing — it can never
-cause an incorrect *early* assignment, only a deferred one.
+The lazy re-push is valid while the fairness and load tie-break components are monotone
+non-increasing as a tutor fills. This property concerns the heap pass; it does not establish
+an approximation guarantee for the complete deployed pipeline.
 
 ### 6.4 Complexity
-- Initial heap build: `O(NM)` pairs pushed
-- Each pair can be re-pushed at most `Capacity(t)` times across the whole run (bounded by
-  how many times that tutor's `F(t)` actually changes) — amortized total pushes stay
-  `O(NM)`
-- Each heap op: `O(log(NM))`
-- **Total: `O(NM·log(NM))`** — same asymptotic class as a one-time sort, but fairness-correct
-  throughout, unlike the static version
-- This also replaces the `O(N²M)` "Iterative Best-Match-First" algorithm proposed earlier
-  in this thread — that one is now obsolete, this is strictly better at the same fairness
-  goal
+The heap pass processes eligible student–tutor pairs and may reinsert stale priorities as
+loads change. Its cost depends on the eligible graph, capacity changes, and heap operations;
+the bounded repair pass adds its own capped neighborhood/path work. Use the scale benchmark
+(`pnpm run eval:scale`) for measured runtime and memory instead of treating a simplified
+heap-only bound as a bound for the full pipeline.
 
 ### 6.5 Quality guarantee
-Greedy matching on a weighted bipartite graph guarantees at least **1/2 of the optimal**
-total score (standard exchange-argument bound for greedy weighted matching). Cite this
-directly — it's real, defensible theory, not just "greedy is simple."
+The familiar 1/2 bound applies to static-weight greedy matching when every eligible edge
+participates and the algorithm optimizes the same objective as the oracle under compatible
+cardinality handling. The deployed engine includes load-dependent fairness, finite `topK`
+configurations, and repair; the general claim does **not** automatically apply to that full
+configuration. Treat reported deployed ratios as empirical results for the measured
+scenarios. The static, untruncated variant is the appropriate scope for the classical
+bound; see `backend/docs/benchmarks/EVALUATION_FINDINGS.md` and `STAGE1_REPORT.md`.
 
 ### 6.6 Waitlist release
 
@@ -352,12 +341,12 @@ view); use the heap for any "show top 5 tutors" student-facing feature.
 |---|---|
 | Score one (s,t) pair (A, P, S, F) | O(1) — fixed number of criteria |
 | Score all pairs | O(N·M) |
-| Global assignment (Priority-Queue Greedy, §6) | O(N·M·log(N·M)) amortized |
+| Global assignment heap pass (§6) | Heap operations over eligible pairs; re-evaluations depend on load changes |
 | Per-student Top-K display (§8) | O(M log K) |
 | Full per-student ranking | O(M log M) |
 | Dynamic weight adaptation (§5) | O(1) per event |
 | Feedback update (§7) | O(1) per session |
-| True-optimal assignment (extension, not built) | polynomial via min-cost flow — future work |
+| Exact assignment oracle | Polynomial min-cost max-flow; evaluation/offline use |
 
 ---
 

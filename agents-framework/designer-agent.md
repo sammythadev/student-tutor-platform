@@ -1,5 +1,10 @@
 # Designer Agent (canonical)
 
+## Repository bootstrap
+
+Before each task, read `AGENTS.md` and `docs/engineering/contributor-guide.md` from the current checkout. Do not rely on earlier conversation or generated project context instead of verifying the repository. Read `docs/engineering/tooling.md` before editing agent, MCP, or harness configuration.
+
+
 This is the human-readable canonical copy. The spawnable definitions live at:
 
 - `.opencode/agents/designer.md` (OpenCode)
