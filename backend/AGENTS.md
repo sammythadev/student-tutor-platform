@@ -1,6 +1,16 @@
-# Agent Instructions
+# Backend agent bootstrap
 
-Project bootstrap for coding agents working in this repository.
+At the start of every backend task, read the root [`AGENTS.md`](../AGENTS.md) and [`docs/engineering/contributor-guide.md`](../docs/engineering/contributor-guide.md) from the current checkout. Do not rely on prior conversation or cached context for repository facts. Then inspect `git status --short --branch`, `package.json`, and the nearest implementation.
+
+## Task-specific read order
+
+1. [`README.md`](README.md) for setup and package scripts.
+2. [`docs/project-structure.md`](docs/project-structure.md) for placement and module boundaries.
+3. For endpoints, [`docs/api.md`](docs/api.md); for database work, [`docs/database.md`](docs/database.md); for runtime config, [`docs/environment.md`](docs/environment.md).
+4. For matching changes, read [`../Algorithm.md`](../Algorithm.md) and relevant dated reports under `docs/benchmarks/`.
+5. For agent/MCP/tool changes, read [`../docs/engineering/tooling.md`](../docs/engineering/tooling.md) and inspect the actual configuration files.
+
+Keep implementation and docs aligned. Controllers own HTTP and Swagger, services own business rules/orchestration, and repositories own Drizzle queries. Keep matching logic in framework-free `src/core/`. Use the existing `pnpm` scripts and inspect them before running commands. Use disposable databases for integration suites that migrate their configured database.
 
 ## Purpose
 

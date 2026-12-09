@@ -46,7 +46,7 @@
 - `messages.reply_to_id` is a nullable UUID self-reference to `messages.id`, indexed by `messages_reply_to_idx`.
 - `ON DELETE SET NULL` preserves the reply message if its original is deleted; legacy/nonreply rows have null reply metadata.
 - The message service requires the original to belong to the exact sender/receiver pair in either direction. Thread reads join sender, original message, and original sender in one query (no per-message enrichment queries).
-- Migration `0009_late_amphibian.sql` was generated from the schema and inspected. It must be deployed before using reply-aware message endpoints; it has **not** been applied to a live database as part of this change.
+- The schema change is represented by `0009_late_amphibian.sql`. Environments that have not applied it need the migration before using reply-aware message endpoints; check the target database's Drizzle migration ledger rather than assuming its state.
 
 ## Personalized courses
 
@@ -54,8 +54,7 @@
 - `course_enrollments` and `course_topic_completions` use composite primary keys (`course_id, student_id` and `course_id, topic_id, student_id`), so enrollment and completion are idempotent by construction rather than by application checks.
 - `course_topic_completions` references `course_topics(course_id, id)` and `course_enrollments(course_id, student_id)` with `ON DELETE CASCADE`, which is why deleting a topic or a course removes its progress rows without application-level cleanup. `course_topics_course_id_unique_idx` exists so those composite references are legal.
 - `courses.provider` (enum `course_provider`, default `'tutor'`) separates Tutorly-provided outlines from tutor-authored ones. It is set from the authoring account's role at insert time, so `tutor_id` keeps pointing at a real owner — either a tutor or a seeded admin account — and no nullable owner column or second course table was needed.
-- Migration `0011_course_provider.sql` was generated from the schema and inspected. Like `0010`, it has **not** been applied to a live database as part of this change; both must be deployed before the course endpoints and the library read are used.
-- Migration `0010_personalized_courses.sql` was generated from the schema and inspected. It must be deployed before the course endpoints are used; it has **not** been applied to a live database as part of this change.
+- Migrations `0010_personalized_courses.sql` and `0011_course_provider.sql` add the course tables and provider discriminator. Environments that have not applied them need both before using course endpoints and the library read.
 - `src/modules/courses/courses.integration.spec.ts` is the suite that needs a database. It migrates whatever `COURSES_TEST_DATABASE_URL` points at and asserts the migration ledger is stable across a second run, so point it at a disposable database only. Without that variable the suite skips and the rest of the unit suites run against fake pools.
 
 ## Tutor course ownership
@@ -65,7 +64,7 @@
 - The application checks a per-tutor title collision inside the writing transaction and answers `409`; the unique index is the backstop, and a racing `unique_violation` (`23505`) is mapped to the same `409` by the service.
 - Migration `0013_cool_hairball.sql` was generated from the schema and inspected. It fails if a database already holds two same-titled courses for one tutor; the file documents the query to check first:
   `SELECT tutor_id, lower(btrim(title)), count(*) FROM courses GROUP BY 1, 2 HAVING count(*) > 1;`
-- Migration `0014_course-enrollment-author.sql` was generated from the schema and then edited to add the backfill (`UPDATE … SET added_by = courses.tutor_id`) between adding the nullable column and setting it `NOT NULL`, so it applies to a populated database. Every migration from `0009` onward has **not** been applied to a live database as part of this change; deploy them before using the course endpoints.
+- Migration `0014_course-enrollment-author.sql` adds the backfill (`UPDATE … SET added_by = courses.tutor_id`) between adding the nullable column and setting it `NOT NULL`, so existing enrollment rows receive an author before the constraint is applied. Check and apply pending migrations in order before using the affected course endpoints.
 
 ## Recurring sessions
 
@@ -73,7 +72,7 @@
 - `sessions.series_id` is `ON DELETE SET NULL`: deleting the series row leaves the sessions alone, because cancelling a block is a status change on those sessions, not a delete.
 - Both new `sessions` columns are nullable, so every pre-existing session keeps working with `series_id = NULL` and is simply not part of a block.
 - The schedule columns are validated twice — by the DTO (`@IsEnum`, `@Matches`, `@Min`/`@Max`) and by the table's check constraints — and the occurrence windows are validated by the service (future, ordered, non-overlapping, no more than `weeks × 7`). The client generates the occurrence list because the browser is the only place that knows the viewer's timezone.
-- Migration `0015_session-series.sql` was generated from the schema and inspected. It is additive (one table, one enum, two nullable columns) and safe on populated data. Like `0009` onward, it has **not** been applied to a live database as part of this change.
+- Migration `0015_session-series.sql` is additive (one table, one enum, two nullable columns). Environments that have not applied it need the migration before using recurring-session endpoints.
 - The dashboard's learning metrics are computed from `course_topic_completions` and completed `sessions` (`src/modules/dashboard/learning.ts`), so no counter column was added. A day counts as active when either table has a row for it, which is why the streak stays honest without a nightly job.
 
 ## Migration Workflow
@@ -84,10 +83,9 @@
 4. Run `pnpm run db:migrate` only after confirming the SQL targets the intended database.
 
 Local development can skip step 4: with `DB_AUTO_SETUP=true` the API applies
-pending migrations on boot (before it accepts requests) and, when
-`DB_AUTO_SEED=true` is also set, runs `db:seed` and `db:seed:courses`. Both flags
-default to `false` so production keeps step 4 as a deliberate, reviewable
-action, and a failure is logged without blocking startup. The seeds are
-idempotent, so enabling the flags permanently is safe.
+pending migrations on boot and, when `DB_AUTO_SEED=true` is also set, runs
+`db:seed` and `db:seed:courses`. Both flags default to `false`. Review
+`environment.md` before enabling boot-time setup; use an explicit migration
+step where deployment policy requires migrations to be reviewed separately.
 
 `schedule_slots` is the normalized availability source for new features; JSON availability on profiles remains for compatibility with existing core fixtures and already-created profile rows.

@@ -16,6 +16,12 @@ are authoritative** and are noted inline; [`api.md`](api.md) is the reference.
 - `src/core/evaluation` — CSV-producing harnesses for quality, unassigned rate,
   fairness, and scalability, plus an optimality-gap baseline.
 
+The deployed batch path runs the priority-queue assignment followed by bounded
+repair. The blocking-pair stability pass is opt-in, and the exact
+fairness-floor solver remains an evaluation/offline tool. See the [evaluation
+reports](benchmarks/) for measured tradeoffs; neither the optional stability
+pass nor the exact floor solver is enabled in the default API path.
+
 ## Deliberate omissions
 
 - **Gender preference** is not a scoring criterion: it is a discrimination-risk
@@ -59,11 +65,13 @@ updates live under `/users/me/*-preferences` rather than `/students` and
 
 ## Still open
 
-- A dedicated waitlist inspection endpoint (`GET /assignments/waitlist` was
-  planned; waitlist rows are visible through `/matchmaking/assignments/me`).
-- Region-aware scoring once verified location data exists.
-- Unit coverage for the Nest module layer (auth, users, sessions, …); see
-  `agent-docs/findings.md` and the test suites in `src/core/__tests__/`.
+- A dedicated waitlist inspection endpoint; waitlist rows are currently exposed
+  through `/matchmaking/assignments/me`.
+- Region-aware scoring, pending verified location data and a product decision
+  about how location should affect tutor recommendations.
+- Broader module-level test coverage. Existing focused specs cover core
+  matching, courses, messages, sessions, and the app status endpoint; see the
+  Jest configuration and test files for the current set.
 
 ## Persistence notes
 

@@ -1,56 +1,53 @@
-# Environment Documentation
+# Backend environment
 
-## Overview
+The backend loads environment files from its working directory before the app starts. Existing process environment values take precedence over values in files. `NODE_ENV` selects the file set:
 
-The backend loads environment files during bootstrap and uses `NODE_ENV` to
-switch behavior between development, production, and test.
+| `NODE_ENV` | Files, in load order |
+|---|---|
+| unset or `development` | `.env`, `.env.development`, `.env.local` |
+| `production` | `.env`, `.env.production`, `.env.production.local` |
+| `test` | `.env`, `.env.test` |
 
-## Environment Rules
-
-- Always seed changes in `.env.example` first.
-- Do not edit `.env` unless you are explicitly debugging an environment issue.
-- Add a new environment only after the user agrees to the change.
-- Keep environment values out of source code; use env helpers and `.env.example`.
-
-## Supported Environment Files
-
-- `.env`
-- `.env.development`
-- `.env.local`
-- `.env.production`
-- `.env.production.local`
-- `.env.test`
+The loader does not replace values already set by the shell or deployment platform. Copy `backend/.env.example` to `backend/.env` for local development; do not commit secrets.
 
 ## Variables
 
-- `NODE_ENV`: controls development, production, or test behavior.
-- `PORT`: port used by the Nest application.
-- `LOG_LEVEL`: logger verbosity; accepted values are `error`, `warn`, `log`, `debug`, `verbose`. Overrides the NODE_ENV default when set explicitly.
-- `LOG_ENABLED`: set to `false` to silence all log output globally. Defaults to `true`.
-- `LOG_FILE_PATH`: file path for persistent log output (e.g. `logs/app.log`). The directory is created automatically. Omit or leave blank to disable file logging.
-- `DATABASE_URL`: PostgreSQL connection string for Drizzle.
-- `COURSES_TEST_DATABASE_URL`: optional and test-only. Disposable PostgreSQL database that the courses HTTP integration suite migrates and exercises. When it is unset that suite skips; no application code path reads it and it is deliberately never defaulted to `DATABASE_URL`.
-- `DB_AUTO_SETUP`: when `true`, the app applies pending migrations to `DATABASE_URL` before it starts accepting requests. Defaults to `false`; only the literal `true`/`1` enables it, so a typo fails closed. A failure is logged and startup continues, matching the non-fatal database probe.
-- `DB_AUTO_SEED`: when `true` **and** `DB_AUTO_SETUP=true`, the app also runs the demo seeds (subjects, tutors, students, courses) on boot. Defaults to `false`. Both seeds are idempotent, so repeated boots are safe.
-- `DB_MIGRATIONS_FOLDER`: directory holding the drizzle migration files. Defaults to `<cwd>/drizzle`.
-- `APP_NAME`: application name for runtime metadata.
-- `APP_VERSION`: semantic version string for Swagger and bootstrap metadata.
-- `SWAGGER_PATH`: route used for API docs.
-- `JWT_ACCESS_TOKEN_PRIVATE_KEY`: RSA private key for signing access tokens, stored with escaped newlines in env files.
-- `JWT_ACCESS_TOKEN_PUBLIC_KEY`: RSA public key for verifying access tokens, stored with escaped newlines in env files.
-- `JWT_REFRESH_TOKEN_PRIVATE_KEY`: RSA private key for signing refresh tokens, stored with escaped newlines in env files.
-- `JWT_REFRESH_TOKEN_PUBLIC_KEY`: RSA public key for verifying refresh tokens, stored with escaped newlines in env files.
-- `JWT_ACCESS_TOKEN_TTL_SECONDS`: access-token lifetime in seconds.
-- `JWT_REFRESH_TOKEN_TTL_SECONDS`: refresh-token lifetime in seconds.
-- `ADMIN_SIGNUP_CODE`: bootstrap code required for the admin signup endpoint.
+| Variable | Purpose and default |
+|---|---|
+| `NODE_ENV` | `development`, `production`, or `test`; any other/unset value uses development behavior. |
+| `PORT` | HTTP port; defaults to `3000` in code. The checked-in example sets `4000`. |
+| `CORS_ORIGIN` | Comma-separated allowed origins; defaults to `http://localhost:3000`. |
+| `DATABASE_URL` | Required PostgreSQL connection string. |
+| `DB_AUTO_SETUP` | `true` or `1` applies migrations on startup; off by default. |
+| `DB_AUTO_SEED` | `true` or `1` also runs demo seeds, but only when `DB_AUTO_SETUP` is enabled. Off by default. |
+| `DB_MIGRATIONS_FOLDER` | Migration directory; defaults to `<working directory>/drizzle`. |
+| `COURSES_TEST_DATABASE_URL` | Optional disposable database for course HTTP integration specs. The suite skips when unset. It is not an application database setting. |
+| `JWT_ACCESS_TOKEN_PRIVATE_KEY` / `JWT_ACCESS_TOKEN_PUBLIC_KEY` | RSA key pair for access tokens. |
+| `JWT_REFRESH_TOKEN_PRIVATE_KEY` / `JWT_REFRESH_TOKEN_PUBLIC_KEY` | RSA key pair for refresh tokens. |
+| `JWT_ACCESS_TOKEN_TTL_SECONDS` | Access-token lifetime; defaults to `3600`. |
+| `JWT_REFRESH_TOKEN_TTL_SECONDS` | Refresh-token lifetime; defaults to `2592000`. |
+| `ADMIN_SIGNUP_CODE` | Required bootstrap code for admin registration. |
+| `LOG_LEVEL` | One of `error`, `warn`, `log`, `debug`, `verbose`; valid explicit value overrides the environment default. |
+| `LOG_ENABLED` | Set to `false` to disable logging; enabled by default. |
+| `LOG_DRIVER` | `winston`, `pino`, or `nest`; defaults to `winston` (invalid values also fall back to Winston). |
+| `LOG_FILE_PATH` | Optional file log destination. When unset, logs go to the console. |
+| `APP_NAME` / `APP_VERSION` | Runtime and Swagger metadata; default to `student-tutor-matchmaking-backend` / `0.0.0`. |
+| `SWAGGER_PATH` | Swagger route; defaults to `api-docs`. |
 
-## Bootstrap Behavior
+JWT values in env files may encode line breaks as `\n`; the backend expands them before use. Generate local keys with `pnpm run jwt:generate` followed by `pnpm run jwt:apply`.
 
-- Development mode enables verbose logging levels (`debug` + below).
-- Production mode limits logging to `error` and `warn`.
-- Explicit `LOG_LEVEL` overrides the NODE_ENV default.
-- `LOG_ENABLED=false` silences all output regardless of level or environment.
-- `LOG_FILE_PATH` enables a file transport; directory is auto-created. Console transport is always active.
-- The app falls back to development behavior when `NODE_ENV` is unset.
-- With `DB_AUTO_SETUP=true` the boot sequence is: load env files → apply migrations → optionally seed (`DB_AUTO_SEED=true`) → start the HTTP server. Migrations always run before the port opens to keep the schema ahead of the code.
-- Auto setup is skipped entirely when the flag is off, so production deployments can keep running migrations as a deliberate `pnpm run db:migrate` step.
+## Startup and database setup
+
+Development and unset `NODE_ENV` allow all log levels through `verbose`; production defaults to `error` and `warn`. A valid `LOG_LEVEL` takes precedence. The HTTP port defaults to 3000 in source, so use `PORT=4000` (as in `.env.example`) if you want the documented local URL.
+
+Database migrations are an explicit step by default:
+
+```bash
+cd backend
+pnpm run db:generate   # after changing src/database/schema.ts
+pnpm run db:migrate
+```
+
+Set `DB_AUTO_SETUP=true` only when startup should apply pending migrations. Set `DB_AUTO_SEED=true` as well only when demo seed data should be inserted at startup. Both flags require exact `true` or `1` values; other values do not enable the operation. The application reads its migration folder relative to the process working directory.
+
+See [`../README.md`](../README.md) for the local startup sequence and [`database.md`](database.md) for the schema workflow.
