@@ -69,8 +69,12 @@ Subject and capacity eligibility are hard filters. Eligible pairs are scored, th
 Run package scripts from the corresponding directory:
 
 ```bash
-cd backend && pnpm run build && pnpm run typecheck && pnpm run test:core
-cd frontend && pnpm run lint && pnpm run typecheck && pnpm run build
+(
+  cd backend && pnpm run build && pnpm run typecheck && pnpm run test:core
+)
+(
+  cd frontend && pnpm run lint && pnpm run typecheck && pnpm run build
+)
 ```
 
 From the repository root, `pnpm run test:backend` runs the backend Jest suite.
