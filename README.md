@@ -40,7 +40,8 @@ In another terminal, configure and start the web app:
 ```bash
 cd frontend
 cp .env.example .env.local
-# Set BACKEND_URL if the API is not at http://localhost:4000.
+# The example configures NEXT_PUBLIC_API_URL=/api/backend and
+# BACKEND_URL=http://localhost:4000. Change BACKEND_URL if needed.
 pnpm run dev
 ```
 
@@ -71,5 +72,7 @@ Run package scripts from the corresponding directory:
 cd backend && pnpm run build && pnpm run typecheck && pnpm run test:core
 cd frontend && pnpm run lint && pnpm run typecheck && pnpm run build
 ```
+
+From the repository root, `pnpm run test:backend` runs the backend Jest suite.
 
 Database-backed course integration tests use `COURSES_TEST_DATABASE_URL` and migrate the database it points to; use a disposable database. The backend evaluation commands and their outputs are described in [backend/README.md](backend/README.md).
